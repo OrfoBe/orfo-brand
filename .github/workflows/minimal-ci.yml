@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 3ea4eceba65d02ccd52e7256dcbf08cc9b092b51
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 349ad7c9d07ce81c5613141c9dbd9cf6c57c476b
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -180,13 +180,23 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
+      # pnpm itself in this job's own folder, the job's alone and new each time: in the runners' shared
+      # store, where it lands by default, another runner's job could replace it under this one.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'node'
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+        env:
+          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-self
+      # GitHub's cache of the store on a hosted runner only. On graph-01 the store stays from job to
+      # job, and a restore's tar unlinks files other runners' jobs are reading, then cannot link them
+      # again as another user's (protected_hardlinks): pnpm itself was lost so on 2026-11-30.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'node'
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'uv'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
