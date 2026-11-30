@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 1c18df02f4fe2c15d9985d763758d601926368ad
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 4da3f24956efb78b293c8a552246506e51173d23
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -100,8 +100,9 @@ jobs:
           fetch() { # url, sha256, binary
             local pkg="$RUNNER_TEMP/pkg.tar.gz"
             curl -fsSL -o "$pkg" "$1"
-            if command -v sha256sum > /dev/null; then echo "$2  $pkg" | sha256sum --check --quiet
-            else echo "$2  $pkg" | shasum -a 256 --check --quiet; fi  # macOS
+            # macOS's own sha256sum knows no --quiet: shasum there.
+            if [ "$(uname -s)" = Darwin ]; then echo "$2  $pkg" | shasum -a 256 --check --quiet
+            else echo "$2  $pkg" | sha256sum --check --quiet; fi
             mkdir -p "$RUNNER_TEMP/pkg"
             tar -xzf "$pkg" -C "$RUNNER_TEMP/pkg"
             find "$RUNNER_TEMP/pkg" -type f -name "$3" -exec mv {} "$RUNNER_TEMP/" \;
