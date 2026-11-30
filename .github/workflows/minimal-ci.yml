@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob ec2369d2cb1bbb3aa50da625bc4e5c730a9be5f2
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 1c18df02f4fe2c15d9985d763758d601926368ad
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -71,7 +71,12 @@ jobs:
     #   gh variable set CI_HOSTED --org OrfoBe --visibility all --body true
     #   gh variable delete CI_HOSTED --org OrfoBe
     # Its minutes count against the Actions budget: about half a minute a check.
-    runs-on: ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
+    # While CI_RUNNER is `m3` (Hugo, 2026-11-30: graph-01 down, nothing hosted), a private
+    # repository's check runs on the office's M3, its runners m3-ci-*, whatever its caller asks;
+    # a public repository's never does: a fork's pull request runs no code on the M3.
+    #   gh variable set CI_RUNNER --org OrfoBe --visibility all --body m3
+    #   gh variable delete CI_RUNNER --org OrfoBe
+    runs-on: ${{ vars.CI_RUNNER == 'm3' && github.event.repository.private && fromJSON('["self-hosted", "macOS", "m3-ci"]') || inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
     timeout-minutes: 10
     env:
       GITLEAKS_VERSION: 8.30.1
@@ -80,6 +85,10 @@ jobs:
       LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
       ACTIONLINT_VERSION: 1.7.12
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      # The same releases' macOS arm64 builds, for the M3: their hashes as each project publishes them.
+      GITLEAKS_DARWIN_SHA256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+      LYCHEE_DARWIN_SHA256: c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
+      ACTIONLINT_DARWIN_SHA256: aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,16 +100,23 @@ jobs:
           fetch() { # url, sha256, binary
             local pkg="$RUNNER_TEMP/pkg.tar.gz"
             curl -fsSL -o "$pkg" "$1"
-            echo "$2  $pkg" | sha256sum --check --quiet
+            if command -v sha256sum > /dev/null; then echo "$2  $pkg" | sha256sum --check --quiet
+            else echo "$2  $pkg" | shasum -a 256 --check --quiet; fi  # macOS
             mkdir -p "$RUNNER_TEMP/pkg"
             tar -xzf "$pkg" -C "$RUNNER_TEMP/pkg"
             find "$RUNNER_TEMP/pkg" -type f -name "$3" -exec mv {} "$RUNNER_TEMP/" \;
             rm -rf "$pkg" "$RUNNER_TEMP/pkg"
             test -x "$RUNNER_TEMP/$3"
           }
-          fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" gitleaks
-          fetch "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz" "$LYCHEE_SHA256" lychee
-          fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" "$ACTIONLINT_SHA256" actionlint
+          if [ "$(uname -s)" = Darwin ]; then  # the M3, arm64
+            fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz" "$GITLEAKS_DARWIN_SHA256" gitleaks
+            fetch "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-aarch64-apple-darwin.tar.gz" "$LYCHEE_DARWIN_SHA256" lychee
+            fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_darwin_arm64.tar.gz" "$ACTIONLINT_DARWIN_SHA256" actionlint
+          else
+            fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" gitleaks
+            fetch "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz" "$LYCHEE_SHA256" lychee
+            fetch "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" "$ACTIONLINT_SHA256" actionlint
+          fi
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       # The history of the commit under test, not of every fetched branch.
