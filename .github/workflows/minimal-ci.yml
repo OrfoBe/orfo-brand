@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 349ad7c9d07ce81c5613141c9dbd9cf6c57c476b
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob ec2369d2cb1bbb3aa50da625bc4e5c730a9be5f2
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -65,8 +65,13 @@ permissions:
 
 jobs:
   check:
-    # hosted: a public repository's, which graph-01's runner group does not serve, at no charge.
-    runs-on: ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
+    # hosted: a public repository's, which graph-01's runner group does not serve, at no charge; and
+    # every repository's while the variable CI_HOSTED is `true`, set for the organisation (or a
+    # repository) while graph-01 is down, deleted once it is back (OrfoBe/orfo, chantier hub):
+    #   gh variable set CI_HOSTED --org OrfoBe --visibility all --body true
+    #   gh variable delete CI_HOSTED --org OrfoBe
+    # Its minutes count against the Actions budget: about half a minute a check.
+    runs-on: ${{ inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
     timeout-minutes: 10
     env:
       GITLEAKS_VERSION: 8.30.1
