@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob e7f9597b7f8ca3aaec9cd3295e6c3a7c55eeb225
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob c8e394975c3047e4fb9ebc5f8b2cc2a0b5ad1a63
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -229,17 +229,18 @@ jobs:
       # On a Mac of ORFO's own (the M3's m3-check and m3-ci), the machine's python3, 3.12 or later:
       # setup-python's macOS installer writes to /Users/runner and /Library/Frameworks, which no
       # runner's user may (2026-12-01, every Python repository's `ci / check` red after orfo#421).
-      # `python` and `python3` both name it, as callers' commands do.
+      # `python` and `python3` both name a virtual environment made from it, fresh for each job:
+      # Homebrew's Python refuses `pip install` outside one (PEP 668), as callers' commands run
+      # (orfo-labs' `python -m pip install uv`; red on every orfo-labs pull request after dbcea28).
       - name: The machine's Python
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'python' && runner.environment == 'self-hosted' && runner.os == 'macOS'
         run: |
           py=$(command -v python3) || { echo "::error::no python3 on this runner"; exit 1; }
           "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::$py is older than 3.12"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/python-bin"
-          ln -sf "$py" "$RUNNER_TEMP/python-bin/python"
-          ln -sf "$py" "$RUNNER_TEMP/python-bin/python3"
-          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
-          "$py" --version
+          rm -rf "$RUNNER_TEMP/python-venv"
+          "$py" -m venv "$RUNNER_TEMP/python-venv"
+          echo "$RUNNER_TEMP/python-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/python-venv/bin/python" --version
       - name: Install
         if: steps.changed.outputs.run == 'true' && (inputs.setup == 'node' || inputs.setup == 'uv')
         env:
