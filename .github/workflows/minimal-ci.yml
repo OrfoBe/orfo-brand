@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob c03e3471171c663b5c600673cf568682f134ea32
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob e7f9597b7f8ca3aaec9cd3295e6c3a7c55eeb225
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -223,9 +223,23 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'uv'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python'
+        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python' && !(runner.environment == 'self-hosted' && runner.os == 'macOS')
         with:
           python-version: "3.12"
+      # On a Mac of ORFO's own (the M3's m3-check and m3-ci), the machine's python3, 3.12 or later:
+      # setup-python's macOS installer writes to /Users/runner and /Library/Frameworks, which no
+      # runner's user may (2026-12-01, every Python repository's `ci / check` red after orfo#421).
+      # `python` and `python3` both name it, as callers' commands do.
+      - name: The machine's Python
+        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python' && runner.environment == 'self-hosted' && runner.os == 'macOS'
+        run: |
+          py=$(command -v python3) || { echo "::error::no python3 on this runner"; exit 1; }
+          "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::$py is older than 3.12"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/python-bin"
+          ln -sf "$py" "$RUNNER_TEMP/python-bin/python"
+          ln -sf "$py" "$RUNNER_TEMP/python-bin/python3"
+          echo "$RUNNER_TEMP/python-bin" >> "$GITHUB_PATH"
+          "$py" --version
       - name: Install
         if: steps.changed.outputs.run == 'true' && (inputs.setup == 'node' || inputs.setup == 'uv')
         env:
