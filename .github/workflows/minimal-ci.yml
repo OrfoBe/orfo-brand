@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob c8e394975c3047e4fb9ebc5f8b2cc2a0b5ad1a63
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob cf99b7bd93c7ba452e9c745fcbd527d343c550a0
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -44,9 +44,9 @@ on:
         type: string
         default: ""
       entry-cap:
-        description: Word cap of AGENTS.md; 0 skips the check
+        description: Word cap of AGENTS.md (pages-budgets); a repository over it passes its count, which only falls; 0 skips the check
         type: number
-        default: 1000
+        default: 500
       links:
         description: Check the relative links and anchors of every Markdown file
         type: boolean
