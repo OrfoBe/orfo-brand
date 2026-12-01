@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 4da3f24956efb78b293c8a552246506e51173d23
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob c03e3471171c663b5c600673cf568682f134ea32
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -72,11 +72,12 @@ jobs:
     #   gh variable delete CI_HOSTED --org OrfoBe
     # Its minutes count against the Actions budget: about half a minute a check.
     # While CI_RUNNER is `m3` (Hugo, 2026-11-30: graph-01 down, nothing hosted), a private
-    # repository's check runs on the office's M3, its runners m3-ci-*, whatever its caller asks;
+    # repository's check runs on the office's M3, on its fast lane m3-check-*, which no suite takes
+    # (Hugo, 2026-12-01), whatever its caller asks;
     # a public repository's never does: a fork's pull request runs no code on the M3.
     #   gh variable set CI_RUNNER --org OrfoBe --visibility all --body m3
     #   gh variable delete CI_RUNNER --org OrfoBe
-    runs-on: ${{ vars.CI_RUNNER == 'm3' && github.event.repository.private && fromJSON('["self-hosted", "macOS", "m3-ci"]') || inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
+    runs-on: ${{ vars.CI_RUNNER == 'm3' && github.event.repository.private && fromJSON('["self-hosted", "macOS", "m3-check"]') || inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
     timeout-minutes: 10
     env:
       GITLEAKS_VERSION: 8.30.1
