@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob c03e3471171c663b5c600673cf568682f134ea32
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 547c829f6dfec0bbdbbb1716f3d0f68ce9f4bb00
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -98,9 +98,18 @@ jobs:
       # Binaries checked against their hash: gitleaks-action asks organizations for a licence key.
       - name: Install the checkers
         run: |
+          # Each checker kept in the runner's tool cache by its archive's sha256, so that a run on a
+          # self-hosted runner downloads nothing once one run has (curl failed there with error 56 on
+          # orfo-diapason#814 and turned a required check red for nothing); a hosted runner, whose
+          # cache is new each time, downloads as before, three tries.
           fetch() { # url, sha256, binary
+            local kept="${RUNNER_TOOL_CACHE:-}/orfo-checkers/$2/$3"
+            if [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -x "$kept" ]; then
+              cp "$kept" "$RUNNER_TEMP/$3"
+              return
+            fi
             local pkg="$RUNNER_TEMP/pkg.tar.gz"
-            curl -fsSL -o "$pkg" "$1"
+            curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$pkg" "$1"
             # macOS's own sha256sum knows no --quiet: shasum there.
             if [ "$(uname -s)" = Darwin ]; then echo "$2  $pkg" | shasum -a 256 --check --quiet
             else echo "$2  $pkg" | sha256sum --check --quiet; fi
@@ -109,6 +118,10 @@ jobs:
             find "$RUNNER_TEMP/pkg" -type f -name "$3" -exec mv {} "$RUNNER_TEMP/" \;
             rm -rf "$pkg" "$RUNNER_TEMP/pkg"
             test -x "$RUNNER_TEMP/$3"
+            if [ -n "${RUNNER_TOOL_CACHE:-}" ] && mkdir -p "$(dirname "$kept")" 2> /dev/null; then
+              # Under a name of its own, then moved: a run beside this one never reads half a file.
+              if ! { cp "$RUNNER_TEMP/$3" "$kept.$$" && mv -f "$kept.$$" "$kept"; }; then rm -f "$kept.$$"; fi
+            fi
           }
           if [ "$(uname -s)" = Darwin ]; then  # the M3, arm64
             fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz" "$GITLEAKS_DARWIN_SHA256" gitleaks
