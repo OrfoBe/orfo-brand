@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob cf99b7bd93c7ba452e9c745fcbd527d343c550a0
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 91bd53f592144bb28d461f72974bf82409268658
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -22,6 +22,8 @@
 #         setup: node
 #         lint: pnpm lint
 #         test: pnpm test
+#
+# Off unless a caller opts in: doc-ceilings (with doc-default-ceiling) and commit-subjects.
 name: minimal-ci
 
 on:
@@ -59,6 +61,18 @@ on:
         description: "Where the job runs, as JSON; empty, orfo-graph-01's fast lane for a private repository, a hosted runner for a public one"
         type: string
         default: ""
+      doc-ceilings:
+        description: "Path, in the caller's repository, of a JSON table {\"<path>.md\": <words>}: a tracked Markdown file over its ceiling fails, and so does a ceiling raised against the pull request's base; empty skips the check"
+        type: string
+        default: ""
+      doc-default-ceiling:
+        description: Words of a tracked Markdown file absent from the doc-ceilings table; 0 leaves such a file unchecked
+        type: number
+        default: 0
+      commit-subjects:
+        description: "A pull request's own commits (base..head, merges, reverts and bots aside) have Conventional Commits subjects with ORFO's types (docs/conventions.md, « Git »)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -98,12 +112,35 @@ jobs:
       # Binaries checked against their hash: gitleaks-action asks organizations for a licence key.
       - name: Install the checkers
         run: |
-          fetch() { # url, sha256, binary
-            local pkg="$RUNNER_TEMP/pkg.tar.gz"
-            curl -fsSL -o "$pkg" "$1"
+          # Each checker's archive kept in the runner's tool cache, by its pinned sha256, and checked
+          # against it on every read, so that a run on a self-hosted runner downloads nothing once one
+          # run has (curl failed there with error 56 on orfo-diapason#814) and no job can leave a
+          # checker of its own for the next: a copy that differs is deleted and downloaded again. A
+          # hosted runner, whose cache is new each time, downloads as before, three tries.
+          # tools/test_ci_gates.py runs this step's script.
+          sum_is() { # sha256, file
             # macOS's own sha256sum knows no --quiet: shasum there.
-            if [ "$(uname -s)" = Darwin ]; then echo "$2  $pkg" | shasum -a 256 --check --quiet
-            else echo "$2  $pkg" | sha256sum --check --quiet; fi
+            if [ "$(uname -s)" = Darwin ]; then echo "$1  $2" | shasum -a 256 --check --quiet
+            else echo "$1  $2" | sha256sum --check --quiet; fi
+          }
+          fetch() { # url, sha256, binary
+            local pkg="$RUNNER_TEMP/pkg.tar.gz" kept=""
+            [ -z "${RUNNER_TOOL_CACHE:-}" ] || kept="$RUNNER_TOOL_CACHE/orfo-checkers/$2.tar.gz"
+            # The copy is checked, not the cache: the cache may change after the check.
+            if [ -n "$kept" ] && [ -f "$kept" ] && cp "$kept" "$pkg" 2> /dev/null && sum_is "$2" "$pkg" 2> /dev/null; then
+              :
+            else
+              if [ -n "$kept" ] && [ -e "$kept" ]; then
+                echo "::warning::the cached $3 archive differs from its sha256: deleted, downloaded again"
+                rm -f "$kept" || true
+              fi
+              curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$pkg" "$1"
+              sum_is "$2" "$pkg"
+              if [ -n "$kept" ] && mkdir -p "$(dirname "$kept")" 2> /dev/null; then
+                # Under a name of its own, then moved: a run beside this one never reads half a file.
+                if ! { cp "$pkg" "$kept.$$" && mv -f "$kept.$$" "$kept"; }; then rm -f "$kept.$$"; fi
+              fi
+            fi
             mkdir -p "$RUNNER_TEMP/pkg"
             tar -xzf "$pkg" -C "$RUNNER_TEMP/pkg"
             find "$RUNNER_TEMP/pkg" -type f -name "$3" -exec mv {} "$RUNNER_TEMP/" \;
@@ -150,6 +187,82 @@ jobs:
             done <<< "$found"
             exit 1
           fi
+
+      # A ceiling only falls (pages-budgets; rules-are-checks): words counted as wc -w counts them.
+      # tools/test_ci_gates.py runs this step's script.
+      - name: Docs' word ceilings
+        if: inputs.doc-ceilings != ''
+        env:
+          TABLE: ${{ inputs.doc-ceilings }}
+          DEFAULT: ${{ inputs.doc-default-ceiling }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          python3 - << 'PY'
+          import json, os, subprocess, sys
+
+          table_path, default, base = os.environ["TABLE"], int(os.environ["DEFAULT"] or 0), os.environ.get("BASE", "")
+          bad = False
+
+          def error(path, message):
+              global bad
+              bad = True
+              print(f"::error file={path}::{message}")
+
+          try:
+              with open(table_path, encoding="utf-8") as handle:
+                  table = json.load(handle)
+          except (OSError, ValueError) as reason:
+              error(table_path, f"the doc-ceilings table cannot be read: {reason}")
+              sys.exit(1)
+          if not isinstance(table, dict) or not all(isinstance(v, int) and not isinstance(v, bool) for v in table.values()):
+              error(table_path, 'the doc-ceilings table is a JSON object {"<path>.md": <words>}')
+              sys.exit(1)
+          tracked = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.decode().split("\0")
+          docs = sorted(p for p in tracked if p.lower().endswith(".md") and os.path.isfile(p))
+          for path in docs:
+              ceiling = table.get(path, default or None)
+              if ceiling is None:
+                  continue
+              with open(path, "rb") as handle:
+                  words = len(handle.read().split())
+              if words > ceiling:
+                  where = "its ceiling" if path in table else "the default ceiling"
+                  error(path, f"{words} words, over {where} {ceiling} ({table_path}): cut words, not facts")
+          for path in sorted(set(table) - set(docs)):
+              print(f"::warning file={table_path}::{path}: no such tracked Markdown file: remove its ceiling")
+          # Against the pull request's base: a ceiling that rose, or a new one above the default.
+          if base:
+              shown = subprocess.run(["git", "show", f"origin/{base}:{table_path}"], capture_output=True)
+              if shown.returncode == 0:
+                  try:
+                      before = json.loads(shown.stdout.decode("utf-8"))
+                  except ValueError:
+                      before = {}
+                  for path, ceiling in sorted(table.items()):
+                      old = before.get(path, default or None) if isinstance(before, dict) else None
+                      if old is not None and ceiling > old:
+                          error(table_path, f"{path}: ceiling raised from {old} to {ceiling}; a ceiling only falls")
+          sys.exit(1 if bad else 0)
+          PY
+
+      # The same expression as the plugin's git hooks (plugins/orfo/git-hooks/lib.sh, SUBJECT_RE).
+      # tools/test_ci_gates.py runs this step's script.
+      - name: Commit subjects
+        if: inputs.commit-subjects && github.base_ref != ''
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          re='^(feat|fix|docs|chore|refactor|test|ci)(\([^()]+\))?!?: [^ ]'
+          bad=0
+          while IFS=$'\t' read -r sha name email subject; do
+            case "$name $email" in *"[bot]"*) continue ;; esac
+            case "$subject" in "Revert \""* | "fixup! "* | "squash! "* | "amend! "*) continue ;; esac
+            if ! printf '%s\n' "$subject" | grep -Eq "$re"; then
+              echo "::error::${sha:0:9} \"$subject\": type(scope): subject or type: subject, with a type in feat|fix|docs|chore|refactor|test|ci"
+              bad=1
+            fi
+          done < <(git log --no-merges --format='%H%x09%an%x09%ae%x09%s' "origin/${BASE}..HEAD")
+          exit "$bad"
 
       - name: Links
         if: inputs.links
