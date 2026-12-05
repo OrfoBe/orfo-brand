@@ -17,7 +17,6 @@ They are loaded by name at `@main`:
 | `orfo-web` | `email-signatures/`, the Gmail signatures | `*-signature.png` and the generic logos |
 | `orfo-apps-script` | `plan-configurateur/`, `graphisme-configurateur/` | `orfo-studio-blanc.png` |
 | `orfo-platform` | `templates/rentman/` | `orfo-studio-logo.png` |
-| `Synorfo` | `apps/email-signatures/`, the copy before `orfo-web`'s | the signature files |
 
 ## Rules
 
