@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 0baaf38a231428b629e12a755053cec531d2d839
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 720b0c1e6bb02eedd7c4cee19877bf847516fb3f
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -297,6 +297,8 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           re='^(feat|fix|docs|chore|refactor|test|ci)(\([^()]+\))?!?: [^ ]'
+          # git log fails unseen inside the < <(...) below: a missing base would pass every subject.
+          git rev-parse -q --verify "origin/${BASE}^{commit}" > /dev/null || { echo "::error::origin/${BASE} is missing: the pull request's own commits cannot be read"; exit 1; }
           bad=0
           while IFS=$'\t' read -r sha name email subject; do
             case "$name $email" in *"[bot]"*) continue ;; esac
