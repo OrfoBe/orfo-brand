@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 91bd53f592144bb28d461f72974bf82409268658
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 90dbc8294d604ca7850bd7df929faabf930a033e
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -230,7 +230,7 @@ jobs:
                   error(path, f"{words} words, over {where} {ceiling} ({table_path}): cut words, not facts")
           for path in sorted(set(table) - set(docs)):
               print(f"::warning file={table_path}::{path}: no such tracked Markdown file: remove its ceiling")
-          # Against the pull request's base: a ceiling that rose, or a new one above the default.
+          # Against the pull request's base: a ceiling that rose, a new one above the default, or one taken out.
           if base:
               shown = subprocess.run(["git", "show", f"origin/{base}:{table_path}"], capture_output=True)
               if shown.returncode == 0:
@@ -242,6 +242,13 @@ jobs:
                       old = before.get(path, default or None) if isinstance(before, dict) else None
                       if old is not None and ceiling > old:
                           error(table_path, f"{path}: ceiling raised from {old} to {ceiling}; a ceiling only falls")
+                  # An entry taken out lifts a file that is still there to the default, or to none.
+                  for path, old in sorted(before.items() if isinstance(before, dict) else []):
+                      if path in table or path not in docs or not isinstance(old, int) or isinstance(old, bool):
+                          continue
+                      if not default or default > old:
+                          lifted = f"the default {default}" if default else "no ceiling"
+                          error(table_path, f"{path}: ceiling {old} removed, which lifts it to {lifted}; a ceiling only falls")
           sys.exit(1 if bad else 0)
           PY
 
