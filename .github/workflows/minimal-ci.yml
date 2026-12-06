@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 76d37b75c80902a2e3144caf52d44a509b797eb8
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 0baaf38a231428b629e12a755053cec531d2d839
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -23,9 +23,8 @@
 #         lint: pnpm lint
 #         test: pnpm test
 #
-# Off unless a caller opts in: doc-ceilings (with doc-default-ceiling) and commit-subjects.
-# No action to download (ci-local). gitleaks reads a pull request's own commits, any other event's
-# run (the caller's nightly) the whole history.
+# Off unless a caller opts in: doc-ceilings (with doc-default-ceiling) and commit-subjects. No action
+# to download (ci-local). gitleaks: a pull request's own commits; any other run, the whole history.
 name: minimal-ci
 
 on:
@@ -107,7 +106,8 @@ jobs:
       ACTIONLINT_DARWIN_SHA256: aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
     steps:
       # In the runner's kept folder: a fetch brings only what is new; node_modules stays, for pnpm to
-      # check. The token reaches git by its environment, which no other runner's user reads, kept nowhere.
+      # check (an actions/checkout in the same folder, as Diapason's `changes` job, wipes it: pnpm
+      # relinks). The token reaches git by its environment, which no other runner's user reads, kept nowhere.
       - name: Checkout
         env:
           TOKEN: ${{ github.token }}
@@ -171,11 +171,11 @@ jobs:
           fi
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      # A pull request's own commits; on any other event, the whole history of the commit under test.
+      # A pull request's own commits, else the whole history; a merge's patch against its first parent.
       - name: No secret
         env:
           BASE: ${{ github.base_ref }}
-        run: gitleaks git --redact --verbose --log-opts="${BASE:+origin/$BASE..}HEAD" .
+        run: gitleaks git --redact --verbose --log-opts="--diff-merges=first-parent ${BASE:+origin/$BASE..}HEAD" .
 
       - name: Entry file's cap
         if: inputs.entry-cap > 0
@@ -360,15 +360,15 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-      # The runner's Node, or a hosted image's tool cache's at .nvmrc's major; the runner's pnpm at
-      # packageManager's version, else that one from npm into this job's new folder, no other job's.
+      # The runner's Node, at least .nvmrc's major, else a hosted image's tool cache's at that major; the
+      # runner's pnpm at packageManager's version, else that one from npm into this job's new folder.
       - name: Node and pnpm
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'node'
         run: |
           want=$(tr -d 'v[:space:]' < .nvmrc); want=${want%%.*}
           have=$(node -p 'process.versions.node.split(".")[0]' 2> /dev/null || echo 0)
           [ "$have" -ge "$want" ] || bin=$(find "${RUNNER_TOOL_CACHE:-/none}/node" -maxdepth 3 -path "*/$want.*/*/bin" 2> /dev/null | sort -V | tail -n 1) || true
-          [ -z "${bin:-}" ] || { export PATH="$bin:$PATH"; echo "$bin" >> "$GITHUB_PATH"; }
+          [ "$have" -ge "$want" ] || { [ -n "${bin:-}" ] || { echo "::error::Node $have here, no tool cache's $want; .nvmrc asks for $want"; exit 1; }; export PATH="$bin:$PATH"; echo "$bin" >> "$GITHUB_PATH"; }
           pm=$(node -p 'require("./package.json").packageManager || ""'); pm=${pm%%+*}
           case "$pm" in pnpm@?*) ;; *) echo "::error file=package.json::packageManager names no pnpm version"; exit 1 ;; esac
           if [ "$(pnpm --version 2> /dev/null)" != "${pm#pnpm@}" ]; then
