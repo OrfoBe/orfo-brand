@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 720b0c1e6bb02eedd7c4cee19877bf847516fb3f
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 6d4a64e8c6e71ea80f47cec862862e1f31c64430
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -377,7 +377,7 @@ jobs:
             npm install -q --prefix "$RUNNER_TEMP/pnpm" --no-save --no-audit --no-fund --prefer-offline "$pm"
             export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"; echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
           fi
-          echo "node $(node --version), pnpm $(pnpm --version)" && pnpm install --frozen-lockfile
+          node --version && pnpm install --frozen-lockfile  # pnpm says its version: a call of its own costs 0.5 s
       # The machine's python3 in a virtual environment new each job, where pip may install (PEP 668;
       # orfo-labs does): made without pip (ensurepip: 4.5 s on graph-01), pip runs from Python's wheel.
       - name: The machine's Python
