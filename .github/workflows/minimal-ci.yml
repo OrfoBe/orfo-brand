@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 52b479bc0856090e8f9dff0ea8b616b419ad875f
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 76d37b75c80902a2e3144caf52d44a509b797eb8
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -126,11 +126,10 @@ jobs:
       # Binaries checked against their hash: gitleaks-action asks organizations for a licence key.
       - name: Install the checkers
         run: |
-          # Each checker's archive kept in the runner's tool cache, by its pinned sha256, and checked
-          # against it on every read, so that a run on a self-hosted runner downloads nothing once one
-          # run has (curl failed there with error 56 on orfo-diapason#814) and no job can leave a
-          # checker of its own for the next: a copy that differs is deleted and downloaded again. A
-          # hosted runner, whose cache is new each time, downloads as before, three tries.
+          # Each checker's archive kept in the runner's tool cache by its pinned sha256, checked on every
+          # read: a self-hosted runner downloads nothing once one run has (curl's error 56 on
+          # orfo-diapason#814), and a copy another job left that differs is deleted and downloaded
+          # again. A hosted runner, its cache new each time, downloads, three tries.
           # tools/test_ci_gates.py runs this step's script.
           sum_is() { # sha256, file
             # macOS's own sha256sum knows no --quiet: shasum there.
@@ -377,15 +376,18 @@ jobs:
             export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"; echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
           fi
           echo "node $(node --version), pnpm $(pnpm --version)" && pnpm install --frozen-lockfile
-      # The machine's python3 (Ubuntu 24.04's, the M3's), in a virtual environment new each job:
-      # Ubuntu's and Homebrew's refuse `pip install` outside one (PEP 668), which orfo-labs runs.
+      # The machine's python3 in a virtual environment new each job, where pip may install (PEP 668;
+      # orfo-labs does): made without pip (ensurepip: 4.5 s on graph-01), pip runs from Python's wheel.
       - name: The machine's Python
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'python'
         run: |
-          py=$(command -v python3) || { echo "::error::no python3 on this runner"; exit 1; }
-          "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::$py is older than 3.12"; exit 1; }
-          "$py" -m venv "$RUNNER_TEMP/python-venv"
-          echo "$RUNNER_TEMP/python-venv/bin" >> "$GITHUB_PATH"
+          { py=$(command -v python3) && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; } || { echo "::error::no python3 3.12 or later here"; exit 1; }
+          "$py" -m venv --without-pip "$RUNNER_TEMP/python-venv" && echo "$RUNNER_TEMP/python-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/python-venv/bin/python" - << 'PY'
+          import ensurepip, glob, os, sysconfig
+          wheels = glob.glob(os.path.dirname(ensurepip.__file__) + "/_bundled/pip-*.whl") + glob.glob("/usr/share/python-wheels/pip-*.whl")
+          open(os.path.join(sysconfig.get_path("purelib"), "bundled-pip.pth"), "w").write(max(wheels, default=""))  # none: no pip
+          PY
 
       - name: Lint
         if: steps.changed.outputs.run == 'true' && inputs.lint != ''
