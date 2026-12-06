@@ -15,3 +15,6 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/minimal-ci.yml
+    with:
+      # Conventional Commits subjects on a pull request's own commits (conventions, « Git »): blocking.
+      commit-subjects: true
