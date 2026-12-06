@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 90dbc8294d604ca7850bd7df929faabf930a033e
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob f8c23104a71a289d406d152a127046950af76526
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -230,7 +230,7 @@ jobs:
                   error(path, f"{words} words, over {where} {ceiling} ({table_path}): cut words, not facts")
           for path in sorted(set(table) - set(docs)):
               print(f"::warning file={table_path}::{path}: no such tracked Markdown file: remove its ceiling")
-          # Against the pull request's base: a ceiling that rose, a new one above the default, or one taken out.
+          # Against the pull request's base: a ceiling that rose, a new one above the default, one taken out, or a rename that loses it.
           if base:
               shown = subprocess.run(["git", "show", f"origin/{base}:{table_path}"], capture_output=True)
               if shown.returncode == 0:
@@ -238,8 +238,22 @@ jobs:
                       before = json.loads(shown.stdout.decode("utf-8"))
                   except ValueError:
                       before = {}
+                  def held(path):  # what held the path at the base: its entry, else the default
+                      return before.get(path, default or None) if isinstance(before, dict) else None
+                  # A renamed doc comes with the ceiling of the path it came from.
+                  moved, parts = {}, []
+                  diff = subprocess.run(["git", "diff", "-M", "-z", "--name-status", f"origin/{base}...HEAD"], capture_output=True)
+                  if diff.returncode == 0:
+                      parts = diff.stdout.decode("utf-8").split("\0")
+                  while parts:
+                      status = parts.pop(0)
+                      if status[:1] == "R" and len(parts) >= 2:
+                          source, target = parts.pop(0), parts.pop(0)
+                          moved[target] = source
+                      elif parts:
+                          parts.pop(0)
                   for path, ceiling in sorted(table.items()):
-                      old = before.get(path, default or None) if isinstance(before, dict) else None
+                      old = held(moved.get(path, path))
                       if old is not None and ceiling > old:
                           error(table_path, f"{path}: ceiling raised from {old} to {ceiling}; a ceiling only falls")
                   # An entry taken out lifts a file that is still there to the default, or to none.
@@ -249,6 +263,14 @@ jobs:
                       if not default or default > old:
                           lifted = f"the default {default}" if default else "no ceiling"
                           error(table_path, f"{path}: ceiling {old} removed, which lifts it to {lifted}; a ceiling only falls")
+                  # A renamed doc with no entry of its own falls to the default, or to none.
+                  for path, source in sorted(moved.items()):
+                      old = held(source)
+                      if path in table or path not in docs or old is None:
+                          continue
+                      if not default or default > old:
+                          lifted = f"the default {default}" if default else "no ceiling"
+                          error(table_path, f"{path}: renamed from {source} (ceiling {old}), which lifts it to {lifted}; carry its ceiling over")
           sys.exit(1 if bad else 0)
           PY
 
