@@ -1,4 +1,4 @@
-# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob f8c23104a71a289d406d152a127046950af76526
+# A copy of OrfoBe/orfo's .github/workflows/minimal-ci.yml, blob 52b479bc0856090e8f9dff0ea8b616b419ad875f
 # (git hash-object), identical below this header: a public repository cannot call a private one's
 # reusable workflow. orfo's CI fails when the two differ (tools/check_brand_copy.sh there). A change
 # opens its orfo pull request first; this copy takes that pull request's file and its blob hash and
@@ -24,13 +24,15 @@
 #         test: pnpm test
 #
 # Off unless a caller opts in: doc-ceilings (with doc-default-ceiling) and commit-subjects.
+# No action to download (ci-local). gitleaks reads a pull request's own commits, any other event's
+# run (the caller's nightly) the whole history.
 name: minimal-ci
 
 on:
   workflow_call:
     inputs:
       setup:
-        description: "What lint and tests need: '' (nothing); node (pnpm from package.json's packageManager, Node from .nvmrc, then pnpm install); uv (uv sync --locked: run commands with uv run); python (3.12)"
+        description: "What lint and tests need: '' (nothing); node (the runner's Node, pnpm at package.json's packageManager, then pnpm install); python (the machine's python3, 3.12 or later, in a fresh virtual environment)"
         type: string
         default: ""
       lint:
@@ -85,10 +87,9 @@ jobs:
     #   gh variable set CI_HOSTED --org OrfoBe --visibility all --body true
     #   gh variable delete CI_HOSTED --org OrfoBe
     # Its minutes count against the Actions budget: about half a minute a check.
-    # While CI_RUNNER is `m3` (Hugo, 2026-11-30: graph-01 down, nothing hosted), a private
-    # repository's check runs on the office's M3, on its fast lane m3-check-*, which no suite takes
-    # (Hugo, 2026-12-01), whatever its caller asks;
-    # a public repository's never does: a fork's pull request runs no code on the M3.
+    # While CI_RUNNER is `m3` (Hugo, 2026-11-30: graph-01 down, nothing hosted), a private repository's
+    # check runs on the M3's fast lane m3-check-*, which no suite takes (Hugo, 2026-12-01), whatever its
+    # caller asks; a public repository's never does: a fork's pull request runs no code on the M3.
     #   gh variable set CI_RUNNER --org OrfoBe --visibility all --body m3
     #   gh variable delete CI_RUNNER --org OrfoBe
     runs-on: ${{ vars.CI_RUNNER == 'm3' && github.event.repository.private && fromJSON('["self-hosted", "macOS", "m3-check"]') || inputs.runs-on != '' && fromJSON(inputs.runs-on) || (github.event.repository.private && vars.CI_HOSTED != 'true' && fromJSON('["self-hosted", "linux", "graph01-check"]') || 'ubuntu-24.04') }}
@@ -105,9 +106,22 @@ jobs:
       LYCHEE_DARWIN_SHA256: c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
       ACTIONLINT_DARWIN_SHA256: aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
+      # In the runner's kept folder: a fetch brings only what is new; node_modules stays, for pnpm to
+      # check. The token reaches git by its environment, which no other runner's user reads, kept nowhere.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          get() { # one chain: a function called before || runs without -e
+            { [ -d .git ] || git -c init.defaultBranch=main init -q; } && rm -f .git/index.lock .git/shallow.lock &&
+              git config remote.origin.url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" && git config gc.auto 0 &&
+              deep=() && { [ ! -f .git/shallow ] || deep=(--unshallow); } && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')" \
+              git fetch -q --no-tags --prune --no-recurse-submodules "${deep[@]}" origin \
+              '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$GITHUB_SHA" &&
+              git checkout -q --force --detach "$GITHUB_SHA" && git clean -q -ffdx -e node_modules
+          }
+          get || { echo "::warning::the kept folder would not check out: emptied, cloned again"; find . -mindepth 1 -delete; get; }
 
       # Binaries checked against their hash: gitleaks-action asks organizations for a licence key.
       - name: Install the checkers
@@ -158,9 +172,11 @@ jobs:
           fi
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      # The history of the commit under test, not of every fetched branch.
+      # A pull request's own commits; on any other event, the whole history of the commit under test.
       - name: No secret
-        run: gitleaks git --redact --verbose --log-opts=HEAD .
+        env:
+          BASE: ${{ github.base_ref }}
+        run: gitleaks git --redact --verbose --log-opts="${BASE:+origin/$BASE..}HEAD" .
 
       - name: Entry file's cap
         if: inputs.entry-cap > 0
@@ -337,7 +353,7 @@ jobs:
           BASE: ${{ github.base_ref }}
           SETUP: ${{ inputs.setup }}
         run: |
-          case "$SETUP" in "" | node | uv | python) ;; *) echo "::error::unknown setup: $SETUP"; exit 1 ;; esac
+          case "$SETUP" in "" | node | python) ;; *) echo "::error::unknown setup: $SETUP"; exit 1 ;; esac
           run=true
           if [ -n "$DOCS_ONLY" ] && [ -n "$BASE" ]; then
             changed=$(git diff --no-renames --name-only "origin/${BASE}...HEAD")
@@ -345,50 +361,31 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-      # pnpm itself in this job's own folder, the job's alone and new each time: in the runners' shared
-      # store, where it lands by default, another runner's job could replace it under this one.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # The runner's Node, or a hosted image's tool cache's at .nvmrc's major; the runner's pnpm at
+      # packageManager's version, else that one from npm into this job's new folder, no other job's.
+      - name: Node and pnpm
         if: steps.changed.outputs.run == 'true' && inputs.setup == 'node'
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-        env:
-          pnpm_config_store_dir: ${{ runner.temp }}/pnpm-self
-      # GitHub's cache of the store on a hosted runner only. On graph-01 the store stays from job to
-      # job, and a restore's tar unlinks files other runners' jobs are reading, then cannot link them
-      # again as another user's (protected_hardlinks): pnpm itself was lost so on 2026-11-30.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changed.outputs.run == 'true' && inputs.setup == 'node'
-        with:
-          node-version-file: .nvmrc
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
-          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: steps.changed.outputs.run == 'true' && inputs.setup == 'uv'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python' && !(runner.environment == 'self-hosted' && runner.os == 'macOS')
-        with:
-          python-version: "3.12"
-      # On a Mac of ORFO's own (the M3's m3-check and m3-ci), the machine's python3, 3.12 or later:
-      # setup-python's macOS installer writes to /Users/runner and /Library/Frameworks, which no
-      # runner's user may (2026-12-01, every Python repository's `ci / check` red after orfo#421).
-      # `python` and `python3` both name a virtual environment made from it, fresh for each job:
-      # Homebrew's Python refuses `pip install` outside one (PEP 668), as callers' commands run
-      # (orfo-labs' `python -m pip install uv`; red on every orfo-labs pull request after dbcea28).
+        run: |
+          want=$(tr -d 'v[:space:]' < .nvmrc); want=${want%%.*}
+          have=$(node -p 'process.versions.node.split(".")[0]' 2> /dev/null || echo 0)
+          [ "$have" -ge "$want" ] || bin=$(find "${RUNNER_TOOL_CACHE:-/none}/node" -maxdepth 3 -path "*/$want.*/*/bin" 2> /dev/null | sort -V | tail -n 1) || true
+          [ -z "${bin:-}" ] || { export PATH="$bin:$PATH"; echo "$bin" >> "$GITHUB_PATH"; }
+          pm=$(node -p 'require("./package.json").packageManager || ""'); pm=${pm%%+*}
+          case "$pm" in pnpm@?*) ;; *) echo "::error file=package.json::packageManager names no pnpm version"; exit 1 ;; esac
+          if [ "$(pnpm --version 2> /dev/null)" != "${pm#pnpm@}" ]; then
+            npm install -q --prefix "$RUNNER_TEMP/pnpm" --no-save --no-audit --no-fund --prefer-offline "$pm"
+            export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"; echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
+          fi
+          echo "node $(node --version), pnpm $(pnpm --version)" && pnpm install --frozen-lockfile
+      # The machine's python3 (Ubuntu 24.04's, the M3's), in a virtual environment new each job:
+      # Ubuntu's and Homebrew's refuse `pip install` outside one (PEP 668), which orfo-labs runs.
       - name: The machine's Python
-        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python' && runner.environment == 'self-hosted' && runner.os == 'macOS'
+        if: steps.changed.outputs.run == 'true' && inputs.setup == 'python'
         run: |
           py=$(command -v python3) || { echo "::error::no python3 on this runner"; exit 1; }
           "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::$py is older than 3.12"; exit 1; }
-          rm -rf "$RUNNER_TEMP/python-venv"
           "$py" -m venv "$RUNNER_TEMP/python-venv"
           echo "$RUNNER_TEMP/python-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/python-venv/bin/python" --version
-      - name: Install
-        if: steps.changed.outputs.run == 'true' && (inputs.setup == 'node' || inputs.setup == 'uv')
-        env:
-          SETUP: ${{ inputs.setup }}
-        run: |
-          if [ "$SETUP" = node ]; then pnpm install --frozen-lockfile; else uv sync --locked; fi
 
       - name: Lint
         if: steps.changed.outputs.run == 'true' && inputs.lint != ''
