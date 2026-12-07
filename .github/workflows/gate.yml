@@ -64,7 +64,10 @@ jobs:
           words=$(wc -w < AGENTS.md)
           echo "AGENTS.md: $words words, cap 500"
           [ "$words" -le 500 ] || { echo "::error file=AGENTS.md::$words words, cap 500"; exit 1; }
-          found=$(git ls-files | grep -ioE '^(.*/)?archives?/' | sort -u || true)
+          # Every tracked path, unquoted (-z), a submodule as a folder of its own.
+          found=$(git ls-files -z --stage | tr '\0' '\n' \
+            | awk '{ i = index($0, "\t"); p = substr($0, i + 1); if ($1 == "160000") p = p "/"; print p }' \
+            | grep -ioE '^(.*/)?archives?/' | sort -u || true)
           [ -z "$found" ] || { echo "::error::archive folder ($found): delete instead, Git keeps it"; exit 1; }
 
       # The expression of the plugin's git hooks (OrfoBe/orfo plugins/orfo/git-hooks/lib.sh, SUBJECT_RE).
@@ -72,6 +75,8 @@ jobs:
         if: github.base_ref != ''
         run: |
           re='^(feat|fix|docs|chore|refactor|test|ci)(\([^()]+\))?!?: [^ ]'
+          # git log fails unseen inside the < <(...) below: a missing base would pass every subject.
+          git rev-parse -q --verify "origin/${BASE}^{commit}" > /dev/null || { echo "::error::origin/${BASE} is missing: the pull request's own commits cannot be read"; exit 1; }
           bad=0
           while IFS=$'\t' read -r sha name email subject; do
             case "$name $email" in *"[bot]"*) continue ;; esac
