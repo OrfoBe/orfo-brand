@@ -1,4 +1,4 @@
-# Guard file: it changes only with Hugo's review, or the tower's after an independent review.
+# Guard file: it changes as `guard-reviews` says.
 # The gate of a public repository (register ci-local; OrfoBe/orfo#599): the job `gate`, whose check the
 # ruleset requires, on a hosted runner at no charge. A public repository cannot call orfo's private
 # gate.yml, nor does a runner of ORFO's serve it: a fork's pull request would run code there. The same
